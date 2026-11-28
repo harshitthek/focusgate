@@ -78,6 +78,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.os == 'macos-latest' && '0' || '1' }}
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -105,6 +106,31 @@ jobs:
 
       - name: Verify dashboard account transitions
         run: node --test internal/web/app_test.cjs
+
+      - name: Install and test the Homebrew formula
+        if: matrix.os == 'macos-latest'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_GITHUB_API: '1'
+        run: |
+          # Point the formula's main branch at the exact tree checked out by CI.
+          mirror=$(mktemp -d "$RUNNER_TEMP/focusgate-tap.XXXXXX")
+          git init --bare --initial-branch=main "$mirror"
+          git -C "$mirror" fetch --no-tags "$GITHUB_WORKSPACE" HEAD:refs/heads/main
+          checkout=$(git rev-parse HEAD)
+          test "$(git -C "$mirror" rev-parse main)" = "$checkout"
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/focusgate-brew.gitconfig"
+          git config --global "url.file://$mirror.insteadOf" https://github.com/harshitthek/focusgate.git
+
+          formula=harshitthek/focusgate/focusgate
+          brew tap harshitthek/focusgate "file://$mirror"
+          brew install --HEAD "$formula"
+          brew test "$formula"
+          installed=$(brew list --versions "$formula")
+          revision=${installed##*HEAD-}
+          [[ $installed == *" HEAD-"* && ${#revision} -ge 7 && $checkout == "$revision"* ]]
+          prefix=$(brew --prefix "$formula")
+          cmp focusgate.example.yaml "$prefix/share/focusgate/focusgate.example.yaml"
 
   sync:
     name: Test Neon sync against PostgreSQL
@@ -146,7 +172,7 @@ jobs:
     name: Cross-Compile (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: test
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     strategy:
       matrix:
         include:
@@ -156,6 +182,7 @@ jobs:
           - goos: linux
             goarch: arm64
             output: focusgate-linux-arm64
+            runner: ubuntu-24.04-arm
           - goos: windows
             goarch: amd64
             output: focusgate-windows-amd64.exe
@@ -191,6 +218,53 @@ jobs:
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go build -trimpath -ldflags="-s -w -X focusgate/internal/version.Version=ci -X focusgate/internal/version.Commit=${SHORT_SHA} -X focusgate/internal/version.Date=${BUILD_DATE}" -o dist/${{ matrix.output }} ./cmd/focusgate
           ls -lh dist/${{ matrix.output }}
+
+      - name: Verify release archive
+        env:
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+          BINARY: dist/${{ matrix.output }}
+        run: |
+          bash scripts/package-archive.sh v0.0.0 "$TARGET_OS" "$TARGET_ARCH" "$BINARY" dist
+          asset="dist/focusgate-v0.0.0-$TARGET_OS-$TARGET_ARCH"
+          mkdir -p dist/archive-smoke
+          if [[ $TARGET_OS == windows ]]; then
+            unzip -q "$asset.zip" -d dist/archive-smoke
+            cmp "$BINARY" dist/archive-smoke/focusgate.exe
+          else
+            tar -xzf "$asset.tar.gz" -C dist/archive-smoke
+            cmp "$BINARY" dist/archive-smoke/focusgate
+            test -x dist/archive-smoke/focusgate
+          fi
+          cmp focusgate.example.yaml dist/archive-smoke/focusgate.example.yaml
+          cmp README.md dist/archive-smoke/README.md
+
+      - name: Verify Debian package
+        if: matrix.goos == 'linux'
+        env:
+          PACKAGE_ARCH: ${{ matrix.goarch }}
+          BINARY: dist/${{ matrix.output }}
+        run: |
+          bash scripts/package-deb.sh v0.0.0-rc.1 "$PACKAGE_ARCH" "$BINARY" dist
+          package="dist/focusgate-v0.0.0-rc.1-linux-$PACKAGE_ARCH.deb"
+          test "$(dpkg-deb -f "$package" Architecture)" = "$PACKAGE_ARCH"
+          version=$(dpkg-deb -f "$package" Version)
+          test "$version" = '0.0.0~rc.1'
+          dpkg --compare-versions "$version" lt 0.0.0
+          test "$(dpkg-deb -f "$package" Depends)" = ca-certificates
+          dpkg-deb -x "$package" dist/deb-smoke
+          cmp "$BINARY" dist/deb-smoke/usr/bin/focusgate
+          cmp focusgate.example.yaml dist/deb-smoke/usr/share/focusgate/focusgate.example.yaml
+          docker run --rm --platform "linux/$PACKAGE_ARCH" \
+            --mount "type=bind,source=$PWD/dist,target=/packages,readonly" debian:13-slim bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends "/packages/$1"
+              test -s /etc/ssl/certs/ca-certificates.crt
+              version=$(focusgate version)
+              [[ $version == *"(linux/$2,"* ]]
+              cmp "/packages/deb-smoke/usr/share/focusgate/focusgate.example.yaml" \
+                /usr/share/focusgate/focusgate.example.yaml
+            ' bash "$(basename "$package")" "$PACKAGE_ARCH"
 
   pr-required:
     name: ${{ github.event_name == 'pull_request' && 'CI required (PR)' || 'CI summary' }}

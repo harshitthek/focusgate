@@ -97,27 +97,29 @@ jobs:
 
           # Linux amd64
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
-          tar -czvf "artifacts/focusgate-${TAG}-linux-amd64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-archive.sh "$TAG" linux amd64 dist/focusgate artifacts
+          bash scripts/package-deb.sh "$TAG" amd64 dist/focusgate artifacts
 
           # Linux arm64
           GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
-          tar -czvf "artifacts/focusgate-${TAG}-linux-arm64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-archive.sh "$TAG" linux arm64 dist/focusgate artifacts
+          bash scripts/package-deb.sh "$TAG" arm64 dist/focusgate artifacts
 
           # macOS amd64
           GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
-          tar -czvf "artifacts/focusgate-${TAG}-darwin-amd64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-archive.sh "$TAG" darwin amd64 dist/focusgate artifacts
 
           # macOS arm64 (Apple Silicon)
           GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
-          tar -czvf "artifacts/focusgate-${TAG}-darwin-arm64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-archive.sh "$TAG" darwin arm64 dist/focusgate artifacts
 
           # Windows amd64
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate.exe ./cmd/focusgate
-          zip -j "artifacts/focusgate-${TAG}-windows-amd64.zip" dist/focusgate.exe focusgate.example.yaml README.md
+          bash scripts/package-archive.sh "$TAG" windows amd64 dist/focusgate.exe artifacts
 
           # Android arm64 (Phone / Termux binary)
           GOOS=android GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
-          tar -czvf "artifacts/focusgate-${TAG}-android-arm64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-archive.sh "$TAG" android arm64 dist/focusgate artifacts
 
           # Build and sign the native app with the persistent release key.
           FOCUSGATE_APP_VERSION="${TAG#v}" FOCUSGATE_ANDROID_KEYSTORE="$keystore" bash scripts/build-android.sh release
