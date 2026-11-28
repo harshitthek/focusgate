@@ -73,6 +73,7 @@ export async function sync(pool, account, page) {
     const now = Math.floor(Date.now()/1000);
     const cutoff = now - oneMonth;
     const acknowledgements = [];
+    const updatedCommittedItems = new Set();
 
     async function put(kind, id, data, published = null) {
       revision++;
@@ -110,7 +111,10 @@ export async function sync(pool, account, page) {
         }
       } else if (row) {
         const status = Math.max(row.data.status, op.data.status);
-        if (status !== row.data.status) await put(kind,op.entity,{ ...row.data,status },row.data.published);
+        if (status !== row.data.status) {
+          if (Number(row.revision) <= Number(head.revision)) updatedCommittedItems.add(op.entity);
+          await put(kind,op.entity,{ ...row.data,status },row.data.published);
+        }
       } else if (op.kind === "item" && op.data.published >= cutoff) {
         await put(kind,op.entity,op.data,op.data.published);
       }
@@ -125,11 +129,15 @@ export async function sync(pool, account, page) {
         WHERE account=$1 AND kind='item' AND (published<$2 OR id IN (
           SELECT id FROM focusgate_entities WHERE account=$1 AND kind='item'
           ORDER BY published DESC,id OFFSET 1000
-        )) RETURNING revision
-      ) SELECT coalesce(max(revision),0) AS revision FROM removed
-    `, [account,cutoff]);
+        )) RETURNING id,revision
+      ) SELECT max(revision) FILTER (WHERE revision <= $3) AS revision,
+               bool_or(id = ANY($4::text[])) AS previously_visible FROM removed
+    `, [account,cutoff,head.revision,[...updatedCommittedItems]]);
     await tx.query("DELETE FROM focusgate_operations WHERE account=$1 AND received<now()-interval '45 days'", [account]);
-    const floor = Math.max(Number(pruned.revision), Number(head.retained_from));
+    // A status update can hide a committed item's old revision from RETURNING.
+    // Clients through the previous head may already hold that pruned item.
+    const floor = Math.max(Number(head.retained_from), Number(pruned.revision),
+      pruned.previously_visible ? Number(head.revision) + 1 : 0);
     await tx.query("UPDATE focusgate_accounts SET revision=$2,retained_from=$3 WHERE account=$1", [account,revision,floor]);
 
     // Current rows carry revisions. A cursor outside the retained window scans

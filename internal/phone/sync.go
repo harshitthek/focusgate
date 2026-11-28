@@ -152,6 +152,12 @@ func (e *Engine) Sync(operationID, syncURL, token string) error {
 	return errors.New("sync will continue on the next refresh")
 }
 
+func (e *Engine) HasPendingEdits() (bool, error) {
+	var pending bool
+	err := e.db.QueryRow("SELECT EXISTS(SELECT 1 FROM outbox)").Scan(&pending)
+	return pending, err
+}
+
 func (e *Engine) pending(ctx context.Context) (string, []operation, error) {
 	var cursor string
 	if err := e.db.QueryRowContext(ctx, "SELECT cursor FROM preferences").Scan(&cursor); err != nil {
@@ -230,7 +236,7 @@ func (e *Engine) applySync(ctx context.Context, ops []operation, result syncResp
 					return err
 				}
 				if ack.Feed == nil {
-					if _, err := tx.Exec("DELETE FROM feeds WHERE id=?", f.ID); err != nil {
+					if _, err := tx.Exec("DELETE FROM feeds WHERE id=? AND NOT EXISTS(SELECT 1 FROM deferred_feeds WHERE id=?)", f.ID, f.ID); err != nil {
 						return err
 					}
 				}
@@ -245,6 +251,21 @@ func (e *Engine) applySync(ctx context.Context, ops []operation, result syncResp
 		}
 		if _, err := tx.Exec("DELETE FROM outbox WHERE op=?", ack.ID); err != nil {
 			return err
+		}
+		if op.Kind == "feed" {
+			var raw string
+			err := tx.QueryRow("DELETE FROM deferred_feeds WHERE id=? AND NOT EXISTS(SELECT 1 FROM outbox WHERE kind='feed' AND entity=?) RETURNING data", op.Entity, op.Entity).Scan(&raw)
+			if err == nil {
+				var deferred Feed
+				if err := json.Unmarshal([]byte(raw), &deferred); err != nil {
+					return err
+				}
+				if err := applyFeed(tx, deferred, true); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		if ack.Feed != nil {
 			if err := applyFeed(tx, *ack.Feed, false); err != nil {
@@ -286,6 +307,10 @@ func (e *Engine) applySync(ctx context.Context, ops []operation, result syncResp
 		}
 	}
 	if snapshot && !result.More {
+		if _, err := tx.Exec("DELETE FROM deferred_feeds WHERE id NOT IN (SELECT id FROM feed_snapshot_members)"); err != nil {
+			return err
+		}
+
 		if _, err := tx.Exec(`UPDATE feeds
             SET removed=1,revision=0,assess=0,generation=generation+1,refreshed=0,etag='',modified=''
             WHERE (removed=0 OR revision<>0)
@@ -331,6 +356,16 @@ func applyFeed(tx *sql.Tx, f Feed, snapshot bool) error {
 		return err
 	}
 	if pending {
+		raw, err := json.Marshal(f)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO deferred_feeds(id,revision,data) SELECT ?,?,? FROM feeds WHERE id=? AND (? OR coalesce((SELECT revision FROM deferred_feeds WHERE id=feeds.id),revision)<=?)
+            ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data
+            WHERE ? OR excluded.revision>=deferred_feeds.revision`, f.ID, f.Revision, string(raw), f.ID, snapshot, f.Revision, snapshot)
+		if err != nil {
+			return err
+		}
 		_, err = tx.Exec("UPDATE feeds SET revision=max(revision,?) WHERE id=?", f.Revision, f.ID)
 		return err
 	}
@@ -397,7 +432,7 @@ func (e *Engine) ImportLocal(dir string) error {
 	}
 	for _, f := range subscriptions {
 		var exists bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?)", f.ID).Scan(&exists); err != nil {
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM feeds WHERE id=? AND removed=0)", f.ID).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {

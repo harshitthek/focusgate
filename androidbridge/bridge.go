@@ -37,6 +37,7 @@ func (c *Client) Refresh(id, assessmentURL, token string) error {
 	return c.engine.Refresh(id, assessmentURL, token)
 }
 func (c *Client) Sync(id, syncURL, token string) error { return c.engine.Sync(id, syncURL, token) }
+func (c *Client) HasPendingEdits() (bool, error)       { return c.engine.HasPendingEdits() }
 func (c *Client) ImportLocal() error                   { return c.engine.ImportLocal(c.dir) }
 func (c *Client) ImportLegacy(path string) error       { return c.engine.ImportLegacy(path) }
 func (c *Client) DismissConflict(id string) error      { return c.engine.DismissConflict(id) }

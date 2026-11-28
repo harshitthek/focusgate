@@ -1,9 +1,6 @@
 package phone
 
-import (
-	"database/sql"
-	"net/url"
-)
+import "database/sql"
 
 // migratePhoneURLs discards legacy feed edits that the server cannot apply,
 // and clears invalid optional links without dropping their queued items.
@@ -14,7 +11,7 @@ func migratePhoneURLs(db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	var version int
-	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version >= 1 {
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version >= 2 {
 		return err
 	}
 
@@ -44,7 +41,7 @@ func migratePhoneURLs(db *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		invalid, err := invalidPortIDs(rows)
+		invalid, err := invalidURLIDs(rows)
 		if err != nil {
 			return err
 		}
@@ -60,13 +57,13 @@ func migratePhoneURLs(db *sql.DB) error {
 	if _, err := tx.Exec("UPDATE preferences SET cursor='0' WHERE cursor LIKE 's:%'"); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func invalidPortIDs(rows *sql.Rows) ([]string, error) {
+func invalidURLIDs(rows *sql.Rows) ([]string, error) {
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
@@ -75,7 +72,7 @@ func invalidPortIDs(rows *sql.Rows) ([]string, error) {
 		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
-		if parsed, err := url.Parse(raw.String); err == nil && !validHTTPPort(parsed) {
+		if raw.String != "" && !validSyncURL(raw.String) {
 			ids = append(ids, id)
 		}
 	}

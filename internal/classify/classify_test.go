@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -308,5 +309,15 @@ func TestTypeSafeCategoryProbabilityDistinguishesNullAndZero(t *testing.T) {
 				t.Fatalf("probability %s decoded as %+v with error %v", tc.wire, actual, err)
 			}
 		})
+	}
+}
+
+func TestValidAssessmentUrgencyBounds(t *testing.T) {
+	s := SmartSignals{Engine: "typesafe", Model: "test", Category: "direct_message"}
+	for _, value := range []float64{0, 3, -math.SmallestNonzeroFloat64, math.Nextafter(3, 4), math.NaN()} {
+		s.UrgencyScore = value
+		if s.ValidAssessment() != (value == 0 || value == 3) {
+			t.Errorf("unexpected validity for urgency %g", value)
+		}
 	}
 }

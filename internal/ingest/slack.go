@@ -40,9 +40,12 @@ func VerifySlackEvent(secret, timestamp, signature string, body []byte, now time
 // ParseSlackEvent handles URL verification and mentions delivered to the installed app.
 func ParseSlackEvent(body []byte, workspace, mentionUser string, now time.Time, maxSnippet int) (IncomingItem, string, error) {
 	var event struct {
-		Type      string `json:"type"`
-		Challenge string `json:"challenge"`
-		TeamID    string `json:"team_id"`
+		Type           string `json:"type"`
+		Challenge      string `json:"challenge"`
+		TeamID         string `json:"team_id"`
+		Authorizations []struct {
+			TeamID string `json:"team_id"`
+		} `json:"authorizations"`
 		EventID   string `json:"event_id"`
 		EventTime int64  `json:"event_time"`
 		Event     struct {
@@ -64,8 +67,18 @@ func ParseSlackEvent(body []byte, workspace, mentionUser string, now time.Time, 
 		}
 		return IncomingItem{}, event.Challenge, nil
 	}
+	installed := event.TeamID == workspace
+	if event.Authorizations != nil {
+		installed = false
+		for _, auth := range event.Authorizations {
+			if auth.TeamID == workspace {
+				installed = true
+				break
+			}
+		}
+	}
 	if event.Type != "event_callback" || event.Event.BotID != "" ||
-		event.TeamID != workspace {
+		!installed {
 		return IncomingItem{}, "", nil
 	}
 	switch event.Event.Subtype {

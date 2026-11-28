@@ -36,10 +36,10 @@ func (s SmartSignals) ValidAssessment() bool {
 	if (s.Engine != "typesafe" && s.Engine != "local-model") || s.Model == "" || len(s.Model) > 128 || !validCategory(s.Category) {
 		return false
 	}
-	for _, number := range []float64{s.ActionableProb, s.TimeSensitiveProb, s.CategoryProb, s.CategoryConf, s.UrgencyConf, s.UrgencyScore / 3} {
+	for _, number := range []float64{s.ActionableProb, s.TimeSensitiveProb, s.CategoryProb, s.CategoryConf, s.UrgencyConf} {
 		if math.IsNaN(number) || number < 0 || number > 1 {
 			return false
 		}
 	}
-	return true
+	return s.UrgencyScore >= 0 && s.UrgencyScore <= 3
 }

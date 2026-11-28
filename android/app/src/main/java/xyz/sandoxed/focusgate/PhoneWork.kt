@@ -25,7 +25,11 @@ class PhoneWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             phone = repository
             when (inputData.getString("action")) {
                 "digest" -> repository.deliver()
-                "sync" -> repository.refresh(fetchFeeds = false)
+                "sync" -> {
+                    if (!inputData.getBoolean("editsOnly", false) || repository.hasPendingEdits()) {
+                        repository.refresh(fetchFeeds = false)
+                    }
+                }
                 else -> repository.refresh(fetchFeeds = true)
             }
             Result.success()
@@ -62,9 +66,9 @@ internal object PhoneWork {
         work.cancelUniqueWork(SYNC)
     }
 
-    fun syncSoon(context: Context) {
-        WorkManager.getInstance(context).enqueueUniqueWork(SYNC, ExistingWorkPolicy.KEEP,
+    fun syncSoon(context: Context, editsOnly: Boolean = false) {
+        WorkManager.getInstance(context).enqueueUniqueWork(SYNC, ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<PhoneWorker>().setConstraints(onlineConstraint)
-                .setInputData(workDataOf("action" to "sync")).build())
+                .setInputData(workDataOf("action" to "sync", "editsOnly" to editsOnly)).build())
     }
 }

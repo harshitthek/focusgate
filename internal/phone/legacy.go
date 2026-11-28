@@ -65,7 +65,7 @@ func (e *Engine) ImportLegacy(path string) error {
 		item.FeedID = hash("legacy")
 		item.Title = ingest.TruncateRunes(item.Title, 512)
 		item.Snippet = ingest.TruncateRunes(item.Snippet, snippetLimit)
-		if strings.HasPrefix(item.URL, "https://") || strings.HasPrefix(item.URL, "http://") {
+		if u, err := url.Parse(item.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" {
 			item.URL = articleURL("https://invalid.invalid/", item.URL)
 		} else {
 			item.URL = ""

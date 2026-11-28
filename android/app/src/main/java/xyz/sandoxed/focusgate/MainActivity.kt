@@ -151,13 +151,13 @@ internal class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun more() { pages++; reload() }
-    fun save(feed: Feed) = local { phone.saveFeed(feed) }
-    fun dismiss(feed: Feed) = local { phone.dismissConflict(feed) }
-    fun mark(item: Item, status: Int) {
+    fun save(origin: PhoneState, feed: Feed) = local { phone.saveFeed(origin, feed) }
+    fun dismiss(origin: PhoneState, feed: Feed) = local { phone.dismissConflict(origin, feed) }
+    fun mark(origin: PhoneState, item: Item, status: Int) {
         val serverId = item.dashboardId
-        if (serverId == null) local { phone.mark(item.id, status) }
+        if (serverId == null) local { phone.mark(origin, item.id, status) }
         else if (refreshing) error = "Wait for the current refresh to finish before updating this item"
-        else remote { phone.markDashboard(serverId, status) }
+        else remote { phone.markDashboard(origin, serverId, status) }
     }
     fun settings(update: (PhoneSettings) -> PhoneSettings) {
         val current = state.value ?: return
@@ -364,7 +364,7 @@ private fun Inbox(vm: PhoneViewModel, state: PhoneState, original: Boolean, show
             val sourceName = if (item.dashboardId == null) state.feeds.firstOrNull { it.id == item.feed }?.name
                 else listOf(sourceLabel(item.source), item.sourceName).filter { it.isNotBlank() }.distinct().joinToString(" · ")
             if (original) {
-                OriginalInboxItem(item, sourceName, onOpen = { selectedId = item.id }, onRead = { vm.mark(item, 1) },
+                OriginalInboxItem(item, sourceName, onOpen = { selectedId = item.id }, onRead = { vm.mark(state, item, 1) },
                     onOpenLink = { openArticle(context, item.url) { vm.error = "No browser is available" } },
                     online = !state.settings.offline, canUpdate = item.dashboardId == null || (!state.settings.offline && !vm.refreshing))
             } else Card(onClick = { selectedId = item.id }, modifier = Modifier.fillMaxWidth()) {
@@ -397,11 +397,11 @@ private fun Inbox(vm: PhoneViewModel, state: PhoneState, original: Boolean, show
                 val markRead = item.status == 0 && (item.dashboardId == null || !state.settings.offline)
                 TextButton(enabled = !markRead || canUpdate, onClick = {
                     selectedId = null
-                    if (markRead && canUpdate) vm.mark(item, 1)
+                    if (markRead && canUpdate) vm.mark(state, item, 1)
                 }) { Text(if (markRead) "Mark read" else "Close") }
             },
             confirmButton = {
-                if (item.status != 2 && canUpdate) Button(onClick = { selectedId = null; vm.mark(item, 2) }) { Text("Archive") }
+                if (item.status != 2 && canUpdate) Button(onClick = { selectedId = null; vm.mark(state, item, 2) }) { Text("Archive") }
             })
     }
 }

@@ -44,8 +44,8 @@ internal fun SettingToggle(title: String, description: String, enabled: Boolean,
 
 @Composable
 internal fun Feeds(vm: PhoneViewModel, state: PhoneState) {
-    var editing by remember { mutableStateOf<Feed?>(null) }
-    var removing by remember { mutableStateOf<Feed?>(null) }
+    var editing by remember(state.dashboardProfile, state.legacyView) { mutableStateOf<Feed?>(null) }
+    var removing by remember(state.dashboardProfile, state.legacyView) { mutableStateOf<Feed?>(null) }
     if (state.legacyView) {
         Text("The previous inbox is a local archive.", Modifier.padding(20.dp))
         return
@@ -63,7 +63,7 @@ internal fun Feeds(vm: PhoneViewModel, state: PhoneState) {
                     }
                     Row {
                         TextButton({ editing = feed }) { Text("Review my edit") }
-                        TextButton({ vm.dismiss(feed) }) { Text("Dismiss") }
+                        TextButton({ vm.dismiss(state, feed) }) { Text("Dismiss") }
                     }
                 }
             }
@@ -81,7 +81,7 @@ internal fun Feeds(vm: PhoneViewModel, state: PhoneState) {
                     Text(status, style = MaterialTheme.typography.labelMedium)
                     Row {
                         TextButton({editing = feed}) { Text("Edit") }
-                        TextButton({vm.save(feed.copy(paused = !feed.paused))}) { Text(if (feed.paused) "Resume" else "Pause") }
+                        TextButton({vm.save(state, feed.copy(paused = !feed.paused))}) { Text(if (feed.paused) "Resume" else "Pause") }
                         TextButton({removing = feed}) { Text("Remove") }
                     }
                 }
@@ -91,14 +91,14 @@ internal fun Feeds(vm: PhoneViewModel, state: PhoneState) {
     editing?.let { feed ->
         val reAdd = feed.id.isNotEmpty() && !feed.removed && state.feeds.none { it.id == feed.id }
         FeedDialog(feed, state.email != null && vm.assessmentConfigured, reAdd, onClose = {editing = null}) {
-            vm.save(it)
+            vm.save(state, it)
             editing = null
         }
     }
     removing?.let { feed ->
         AlertDialog(onDismissRequest = {removing = null}, title = {Text("Remove ${feed.name}?")},
             text = {Text("Existing items remain in the inbox.")},
-            confirmButton = {Button({vm.save(feed.copy(removed = true)); removing = null}) {Text("Remove")}},
+            confirmButton = {Button({vm.save(state, feed.copy(removed = true)); removing = null}) {Text("Remove")}},
             dismissButton = {TextButton({removing = null}) {Text("Cancel")}})
     }
 }
@@ -169,8 +169,9 @@ internal fun AccountDialog(vm: PhoneViewModel, onClose: () -> Unit) {
                 else -> password.isNotBlank()
             }
             Button(enabled = valid && !vm.refreshing, onClick = {
-                vm.authenticate(action, email, password, name, code) {
-                    when (action) {
+                val submitted = action
+                vm.authenticate(submitted, email, password, name, code) {
+                    when (submitted) {
                         "create" -> { action = "verify"; password = "" }
                         "verify" -> { action = "login"; code = "" }
                         else -> onClose()

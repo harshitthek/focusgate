@@ -9,9 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
+
+	whatwg "github.com/nationallibraryofnorway/whatwg-url/url"
 
 	"focusgate/internal/classify"
 	"focusgate/internal/config"
@@ -170,18 +171,19 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func validHTTPPort(u *url.URL) bool {
-	if port := u.Port(); port != "" {
-		_, err := strconv.ParseUint(port, 10, 16)
-		return err == nil
+// Validate the exact wire string with the sync service's WHATWG URL rules.
+func validSyncURL(raw string) bool {
+	if len(raw) > 2048 || strings.ContainsRune(raw, 0) {
+		return false
 	}
-	return true
+	u, err := whatwg.Parse(raw)
+	return err == nil && (u.Scheme() == "https" || u.Scheme() == "http") && u.Hostname() != "" && u.Username() == "" && u.Password() == ""
 }
 
 func canonical(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 2048 || u.Hostname() == "" || u.User != nil || u.Opaque != "" || !validHTTPPort(u) {
+	if err != nil || len(raw) > 2048 || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
 		return "", errors.New("enter a valid feed URL")
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
@@ -197,7 +199,7 @@ func canonical(raw string) (string, error) {
 		u.Path = "/"
 	}
 	normalized := u.String()
-	if len(normalized) > 2048 {
+	if !validSyncURL(normalized) {
 		return "", errors.New("enter a valid feed URL")
 	}
 	return normalized, nil
@@ -209,13 +211,13 @@ func (e *Engine) SetSettings(s Settings) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if s.Offline && e.cancel != nil {
+	_, err := e.db.Exec(`UPDATE preferences SET offline=?,alerts=?,mode=?,
+		last_digest=CASE WHEN alerts=0 AND ? THEN unixepoch() ELSE last_digest END`, s.Offline, s.Alerts, s.Mode, s.Alerts)
+	if err == nil && s.Offline && e.cancel != nil {
 		e.cancel()
 		e.cancel = nil
 		e.networkID = ""
 	}
-	_, err := e.db.Exec(`UPDATE preferences SET offline=?,alerts=?,mode=?,
-		last_digest=CASE WHEN alerts=0 AND ? THEN unixepoch() ELSE last_digest END`, s.Offline, s.Alerts, s.Mode, s.Alerts)
 	return err
 }
 

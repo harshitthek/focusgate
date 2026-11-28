@@ -5,6 +5,7 @@ go 1.27.2
 require (
 	fyne.io/fyne/v2 v2.8.3
 	github.com/emersion/go-imap/v2 v2.0.0-beta.9
+	github.com/nationallibraryofnorway/whatwg-url v0.9.1
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0

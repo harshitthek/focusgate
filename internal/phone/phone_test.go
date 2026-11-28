@@ -264,7 +264,9 @@ func TestLegacyImportPreservesArchiveWithoutLinkingAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, _, err := st.InsertItem(context.Background(), incoming("old", "Legacy article"), classify.Decision{Route: "queue_digest", Priority: 2})
+	legacyItem := incoming("old", "Legacy article")
+	legacyItem.URL = "HTTPS://example.org/story"
+	item, _, err := st.InsertItem(context.Background(), legacyItem, classify.Decision{Route: "queue_digest", Priority: 2})
 	if err != nil {
 		st.Close()
 		t.Fatal(err)
@@ -284,7 +286,7 @@ func TestLegacyImportPreservesArchiveWithoutLinkingAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	archived, err := local.State(true, 0)
-	if err != nil || len(archived.Items) != 1 || archived.Items[0].Title != "Legacy article" {
+	if err != nil || len(archived.Items) != 1 || archived.Items[0].Title != "Legacy article" || archived.Items[0].URL != "https://example.org/story" {
 		t.Fatalf("legacy archive lost: %+v %v", archived, err)
 	}
 	account := openTest(t, dir, "new account")
@@ -632,7 +634,7 @@ func TestOpenRepairsPreviouslyQueuedInvalidPorts(t *testing.T) {
 	if err := enqueueFeed(tx, bad); err != nil {
 		t.Fatal(err)
 	}
-	item := Item{ID: hash("article"), FeedID: good.ID, URL: "https://example.com:65536/article",
+	item := Item{ID: hash("article"), FeedID: good.ID, URL: "https://example.123/article",
 		Title: "Preserved", Published: time.Now().Unix(), Priority: 1}
 	if err := putItem(context.Background(), tx, item, 0, 0, "", 0); err != nil {
 		t.Fatal(err)
@@ -774,5 +776,105 @@ func TestMarkDistinguishesMissingItemsFromIdempotentRetries(t *testing.T) {
 	}
 	if _, ops, err := e.pending(ctx); err != nil || len(ops) != 0 {
 		t.Fatalf("idempotent archive enqueued operations: %v, %v", ops, err)
+	}
+}
+
+func TestDeferredSnapshotSurvivesReplayedAcknowledgement(t *testing.T) {
+	ctx := context.Background()
+	e := openTest(t, t.TempDir(), "account")
+	f := Feed{URL: "https://example.org/feed", Name: "old", Revision: 90}
+	f.ID = hash(f.URL)
+	page := func(reset bool) {
+		raw, err := json.Marshal(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.applySync(ctx, nil, syncResponse{Reset: reset, Cursor: fmt.Sprint(f.Revision), Changes: []change{{"feed", raw}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page(false)
+	f.Name = "my edit"
+	if err := e.SaveFeed(f); err != nil {
+		t.Fatal(err)
+	}
+	_, ops, err := e.pending(ctx)
+	if err != nil || len(ops) != 1 {
+		t.Fatalf("pending: %v %v", ops, err)
+	}
+	f.Revision, f.Name = 12, "restored"
+	page(true)
+	state, err := e.State(false, 0)
+	if err != nil || state.Feeds[0].Name != "my edit" {
+		t.Fatalf("pending state: %+v %v", state, err)
+	}
+	f.Revision, f.Name = 10, "stale ack"
+	if err := e.applySync(ctx, ops, syncResponse{Cursor: "12", Acks: []acknowledgement{{ID: ops[0].ID, Feed: &f}}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = e.State(false, 0)
+	if err != nil || state.Feeds[0].Name != "restored" || state.Feeds[0].Revision != 12 {
+		t.Fatalf("final state: %+v %v", state, err)
+	}
+}
+
+func TestFailedOfflineWriteKeepsNetwork(t *testing.T) {
+	e := openTest(t, t.TempDir(), "")
+	if err := e.BeginNetwork("running"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := e.networkContext("running")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec("CREATE TRIGGER fail_settings BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT,'write failed'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetSettings(Settings{Offline: true, Mode: config.ModeDND}); err == nil {
+		t.Fatal("expected write failure")
+	}
+	if _, err := e.networkContext("running"); err != nil || ctx.Err() != nil {
+		t.Fatal("failed write cancelled network")
+	}
+}
+
+func TestNumericURLHosts(t *testing.T) {
+	for _, host := range []string{"example.123", "example.0xff", "999.999.999.999", "example.３"} {
+		raw := "https://" + host + "/feed"
+		if _, err := canonical(raw); err == nil || articleURL("https://example.org/", raw) != "" {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	for _, host := range []string{"example123.org", "127.0.0.1", "127.1", "[::1]"} {
+		if _, err := canonical("https://" + host + "/"); err != nil {
+			t.Errorf("rejected %s: %v", host, err)
+		}
+	}
+}
+
+func TestImportReactivatesRemovedFeedAtCurrentRevision(t *testing.T) {
+	dir := t.TempDir()
+	source := openTest(t, dir, "")
+	target := openTest(t, dir, "account")
+	f := Feed{URL: "https://example.org/reactivate", Name: "subscription"}
+	if err := source.SaveFeed(f); err != nil {
+		t.Fatal(err)
+	}
+	f.ID, f.Removed, f.Revision = hash(f.URL), true, 7
+	raw, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := target.applySync(ctx, nil, syncResponse{Cursor: "7", Changes: []change{{"feed", raw}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.ImportLocal(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, ops, err := target.pending(ctx)
+	state, stateErr := target.State(false, 0)
+	if err != nil || stateErr != nil || len(state.Feeds) != 1 || len(ops) != 1 || ops[0].Base != 7 {
+		t.Fatalf("feeds %+v ops %+v errors %v %v", state.Feeds, ops, err, stateErr)
 	}
 }

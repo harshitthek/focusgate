@@ -104,6 +104,24 @@ test("Postgres sync handles retries, concurrent feed edits, archives and account
     assert.equal(restarted.reset,true);
     assert.equal(restarted.cursor,"s:50");
     assert.equal(restarted.changes.length,50);
+
+    // An edit to a committed but expired item can be pruned in the same sync.
+    // A client at the former head must reset to discard its cached item.
+    const expired = now - 31*86400;
+    await runSQL("UPDATE focusgate_entities SET published=$1,data=jsonb_set(data,'{published}',to_jsonb($1::bigint)) WHERE account=$2 AND id=$3",[expired,b,id]);
+    const pruned = await sync(pool,b,page("1",op("status",id,{status:2})));
+    assert.equal(pruned.reset,true);
+    assert.deepEqual(pruned.changes,[]);
+    assert.equal((await sync(pool,b,page(pruned.cursor))).reset,false);
+
+    // A new, immediately over-capacity item was never visible to peers.
+    await runSQL(`INSERT INTO focusgate_entities(account,kind,id,revision,data,published)
+      SELECT $1,'item',md5(i::text),i+2,'{}'::jsonb,$2 FROM generate_series(1,1000) i`,[b,now]);
+    await runSQL("UPDATE focusgate_accounts SET revision=1002 WHERE account=$1",[b]);
+    const excess = op("item",id,{...item(id),published:now-10});
+    const discarded = await sync(pool,b,page("1002",excess));
+    assert.equal(discarded.reset,false);
+    assert.deepEqual(discarded.changes,[]);
   } finally {
     await runSQL("DELETE FROM focusgate_accounts WHERE account IN ($1,$2,$3)",[a,b,c]).catch(() => {});
     await stop();

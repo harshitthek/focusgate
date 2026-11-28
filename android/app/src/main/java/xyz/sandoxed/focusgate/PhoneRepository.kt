@@ -143,23 +143,32 @@ internal class PhoneRepository private constructor(private val context: Context)
         if (account != null) {
             if (import) client.importLocal()
             check(prefs.edit().putBoolean(importKey(), true).commit())
-            if (import && !settings().offline) PhoneWork.syncSoon(context)
+            if (import && !settings().offline) PhoneWork.syncSoon(context, editsOnly = true)
         }
     }
 
-    fun saveFeed(feed: Feed) = synchronized(lock) {
-        check(!legacy) { "Open the local profile to edit subscriptions" }
-        client.saveFeed(feed.json().toString())
-        if (account != null && !settings().offline) PhoneWork.syncSoon(context)
+    fun hasPendingEdits() = synchronized(lock) { account != null && client.hasPendingEdits() }
+
+    private fun requireProfile(origin: PhoneState) {
+        check(origin.dashboardProfile == dashboardProfile() && origin.legacyView == legacy) { "The active profile changed. Try again." }
     }
 
-    fun dismissConflict(feed: Feed) = synchronized(lock) {
+    fun saveFeed(origin: PhoneState, feed: Feed) = synchronized(lock) {
+        requireProfile(origin)
+        check(!legacy) { "Open the local profile to edit subscriptions" }
+        client.saveFeed(feed.json().toString())
+        if (account != null && !settings().offline) PhoneWork.syncSoon(context, editsOnly = true)
+    }
+
+    fun dismissConflict(origin: PhoneState, feed: Feed) = synchronized(lock) {
+        requireProfile(origin)
         client.dismissConflict(feed.id)
     }
 
-    fun mark(id: String, status: Int) = synchronized(lock) {
+    fun mark(origin: PhoneState, id: String, status: Int) = synchronized(lock) {
+        requireProfile(origin)
         client.mark(id, status.toLong())
-        if (account != null && !settings().offline) PhoneWork.syncSoon(context)
+        if (account != null && !settings().offline) PhoneWork.syncSoon(context, editsOnly = true)
     }
 
     fun updateSettings(profile: String, legacyView: Boolean, update: (PhoneSettings) -> PhoneSettings) = synchronized(lock) {
@@ -322,9 +331,10 @@ internal class PhoneRepository private constructor(private val context: Context)
 
     suspend fun refreshDashboard() = network { refreshDashboardInbox() }
 
-    suspend fun markDashboard(id: Long, status: Int) = network {
+    suspend fun markDashboard(origin: PhoneState, id: Long, status: Int) = network {
         val linked = synchronized(lock) {
             ensureCurrent()
+            requireProfile(origin)
             dashboard.access(dashboardProfile()) ?: throw IOException("Sign in to the dashboard to update this item")
         }
         dashboard.mark(linked, id, status)
