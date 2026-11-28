@@ -22,7 +22,7 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 install -d -m 0755 "$stage" "$stage/DEBIAN"
 install -D -m 0755 -- "$binary" "$stage/usr/bin/focusgate"
-install -D -m 0644 -- "$root/focusgate.example.yaml" "$stage/usr/share/doc/focusgate/examples/focusgate.example.yaml"
+install -D -m 0644 -- "$root/focusgate.example.yaml" "$stage/usr/share/focusgate/focusgate.example.yaml"
 cat > "$stage/DEBIAN/control" <<EOF
 Package: focusgate
 Version: $version

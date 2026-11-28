@@ -42,7 +42,7 @@ From the download directory, install the verified `.deb` with APT. For example, 
 
 ```bash
 sudo apt install ./focusgate-TAG-linux-amd64.deb
-cp /usr/share/doc/focusgate/examples/focusgate.example.yaml focusgate.yaml
+cp /usr/share/focusgate/focusgate.example.yaml focusgate.yaml
 focusgate serve
 ```
 
