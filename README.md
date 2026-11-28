@@ -134,7 +134,7 @@ Use `$env:GOARCH="arm64"` for ARM VPS hosts or `$env:GOOS="android"; $env:GOARCH
 GitHub Actions shows two required checks on every pull request to `main`. Strict branch protection requires the PR to be up to date, including for administrators.
 
 - **Default.** `CI required (PR)` checks diff whitespace, workflow definitions, Go formatting, and `go vet`. `Android preview (PR)` builds and verifies the APK and uploads it as the `focusgate-preview-apk` artifact.
-- **`ci:full`.** Adds the Linux, macOS, and Windows test matrix, the dashboard and Windows task checks, PostgreSQL sync tests, six pure-Go cross-compiles, and the Android emulator tests.
+- **`ci:full`.** Adds the Linux, macOS, and Windows test matrix, the dashboard and Windows task checks, PostgreSQL sync tests, six pure-Go cross-compiles, Android emulator tests, and CodeQL scans for Go, Kotlin, JavaScript/TypeScript, and GitHub Actions.
 - **`ci:skip`.** Skips validation jobs and reports success on both required checks. Maintainers can add or remove either label from the PR to rerun the checks. If both labels are present, `ci:full` takes precedence.
 
 Main-branch pushes still use the documentation allowlist. The full matrix runs on Monday at 03:23 UTC and on manual dispatch. Use the Android workflow dispatch to produce an APK on demand. Tagged releases verify that the tag is in protected `main` history and run full CI on that exact tree before packaging and publishing.
