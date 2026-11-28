@@ -156,6 +156,26 @@ jobs:
           go build -trimpath -ldflags="-s -w -X focusgate/internal/version.Version=ci -X focusgate/internal/version.Commit=${SHORT_SHA} -X focusgate/internal/version.Date=${BUILD_DATE}" -o dist/${{ matrix.output }} ./cmd/focusgate
           ls -lh dist/${{ matrix.output }}
 
+      - name: Verify Debian package
+        if: matrix.goos == 'linux'
+        env:
+          PACKAGE_ARCH: ${{ matrix.goarch }}
+          BINARY: dist/${{ matrix.output }}
+        run: |
+          bash scripts/package-deb.sh v0.0.0-rc.1 "$PACKAGE_ARCH" "$BINARY" dist
+          package="dist/focusgate-v0.0.0-rc.1-linux-$PACKAGE_ARCH.deb"
+          test "$(dpkg-deb -f "$package" Architecture)" = "$PACKAGE_ARCH"
+          version=$(dpkg-deb -f "$package" Version)
+          test "$version" = '0.0.0~rc.1'
+          dpkg --compare-versions "$version" lt 0.0.0
+          test "$(dpkg-deb -f "$package" Depends)" = ca-certificates
+          dpkg-deb -x "$package" dist/deb-smoke
+          cmp "$BINARY" dist/deb-smoke/usr/bin/focusgate
+          cmp focusgate.example.yaml dist/deb-smoke/usr/share/doc/focusgate/examples/focusgate.example.yaml
+          if [[ $PACKAGE_ARCH == amd64 ]]; then
+            dist/deb-smoke/usr/bin/focusgate version
+          fi
+
   pr-required:
     name: ${{ github.event_name == 'pull_request' && 'CI required (PR)' || 'CI summary' }}
     if: ${{ always() }}

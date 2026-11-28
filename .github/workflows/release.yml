@@ -82,10 +82,12 @@ jobs:
           # Linux amd64
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
           tar -czvf "artifacts/focusgate-${TAG}-linux-amd64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-deb.sh "$TAG" amd64 dist/focusgate artifacts
 
           # Linux arm64
           GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
           tar -czvf "artifacts/focusgate-${TAG}-linux-arm64.tar.gz" -C dist focusgate -C ../ focusgate.example.yaml README.md
+          bash scripts/package-deb.sh "$TAG" arm64 dist/focusgate artifacts
 
           # macOS amd64
           GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
