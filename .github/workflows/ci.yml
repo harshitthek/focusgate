@@ -192,10 +192,19 @@ jobs:
           go build -trimpath -ldflags="-s -w -X focusgate/internal/version.Version=ci -X focusgate/internal/version.Commit=${SHORT_SHA} -X focusgate/internal/version.Date=${BUILD_DATE}" -o dist/${{ matrix.output }} ./cmd/focusgate
           ls -lh dist/${{ matrix.output }}
 
+  codeql:
+    name: CodeQL
+    needs: plan
+    if: needs.plan.outputs.mode == 'full'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
   pr-required:
     name: ${{ github.event_name == 'pull_request' && 'CI required (PR)' || 'CI summary' }}
     if: ${{ always() }}
-    needs: [plan, hygiene, test, sync, cross-compile]
+    needs: [plan, hygiene, test, sync, cross-compile, codeql]
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
@@ -208,15 +217,16 @@ jobs:
           TESTS: ${{ needs.test.result }}
           SYNC: ${{ needs.sync.result }}
           CROSS_COMPILE: ${{ needs.cross-compile.result }}
+          CODEQL: ${{ needs.codeql.result }}
         run: |
           {
             printf '### CI results (%s)\n\n' "$MODE"
-            printf -- '- Plan: %s\n- Hygiene: %s\n- Tests: %s\n- Sync: %s\n- Cross-compiles: %s\n' "$PLAN" "$HYGIENE" "$TESTS" "$SYNC" "$CROSS_COMPILE"
+            printf -- '- Plan: %s\n- Hygiene: %s\n- Tests: %s\n- Sync: %s\n- Cross-compiles: %s\n- CodeQL: %s\n' "$PLAN" "$HYGIENE" "$TESTS" "$SYNC" "$CROSS_COMPILE" "$CODEQL"
           } >> "$GITHUB_STEP_SUMMARY"
           [[ "$PLAN" == success ]]
           case "$MODE" in
-            full) [[ "$HYGIENE" == success && "$TESTS" == success && "$SYNC" == success && "$CROSS_COMPILE" == success ]] ;;
-            basic|docs) [[ "$HYGIENE" == success && "$TESTS" == skipped && "$SYNC" == skipped && "$CROSS_COMPILE" == skipped ]] ;;
-            skip) [[ "$HYGIENE" == skipped && "$TESTS" == skipped && "$SYNC" == skipped && "$CROSS_COMPILE" == skipped ]] ;;
+            full) [[ "$HYGIENE" == success && "$TESTS" == success && "$SYNC" == success && "$CROSS_COMPILE" == success && "$CODEQL" == success ]] ;;
+            basic|docs) [[ "$HYGIENE" == success && "$TESTS" == skipped && "$SYNC" == skipped && "$CROSS_COMPILE" == skipped && "$CODEQL" == skipped ]] ;;
+            skip) [[ "$HYGIENE" == skipped && "$TESTS" == skipped && "$SYNC" == skipped && "$CROSS_COMPILE" == skipped && "$CODEQL" == skipped ]] ;;
             *) exit 1 ;;
           esac
