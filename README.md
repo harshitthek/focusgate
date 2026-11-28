@@ -30,7 +30,7 @@ FocusGate puts GitHub notifications, email, Slack mentions, webhooks, and feeds 
 | macOS Intel | `focusgate-TAG-darwin-amd64.tar.gz` |
 | Linux x86-64 or ARM64 | `focusgate-TAG-linux-amd64.tar.gz` or `focusgate-TAG-linux-arm64.tar.gz` |
 | Debian or Ubuntu x86-64 or ARM64 | `focusgate-TAG-linux-amd64.deb` or `focusgate-TAG-linux-arm64.deb` |
-| Android | [`focusgate.apk`](https://github.com/harshitthek/focusgate/releases/latest/download/focusgate.apk) |
+| Android | `focusgate.apk` |
 
 On Windows, compare `Get-FileHash -Algorithm SHA256 .\focusgate-TAG-windows-amd64.zip` with the matching digest in `checksums.txt`. On macOS or Linux, run `shasum -a 256 <archive>` or `sha256sum <archive>`, respectively, and compare the result before extracting or installing.
 
