@@ -17,7 +17,49 @@ FocusGate puts GitHub notifications, email, Slack mentions, webhooks, and feeds 
   - Serves an embedded PWA at `/` for switching focus modes, reviewing queued items, and dry-running rules.
   - Triggers native Windows toast notifications on demand with zero idle GUI memory.
 
-## Quick start (Windows)
+## Install FocusGate
+
+### Prebuilt downloads
+
+[GitHub Releases](https://github.com/harshitthek/focusgate/releases) hosts the packages after the first tagged release is published. Download the package for your system and `checksums.txt` from the same release. In the filenames below, replace `TAG` with the release tag, including the leading `v`.
+
+| System | Release asset |
+| --- | --- |
+| Windows x86-64 | `focusgate-TAG-windows-amd64.zip` |
+| macOS Apple Silicon | `focusgate-TAG-darwin-arm64.tar.gz` |
+| macOS Intel | `focusgate-TAG-darwin-amd64.tar.gz` |
+| Linux x86-64 or ARM64 | `focusgate-TAG-linux-amd64.tar.gz` or `focusgate-TAG-linux-arm64.tar.gz` |
+| Debian or Ubuntu x86-64 or ARM64 | `focusgate-TAG-linux-amd64.deb` or `focusgate-TAG-linux-arm64.deb` |
+| Android | `focusgate.apk` |
+
+On Windows, compare `Get-FileHash -Algorithm SHA256 .\focusgate-TAG-windows-amd64.zip` with the matching digest in `checksums.txt`. On macOS or Linux, run `shasum -a 256 <archive>` or `sha256sum <archive>`, respectively, and compare the result before extracting or installing.
+
+For an archive install, extract it, open a terminal in the extracted directory, and copy `focusgate.example.yaml` to `focusgate.yaml`. Run `.\focusgate.exe serve` in PowerShell or `./focusgate serve` on macOS or Linux. Open [the local dashboard](http://127.0.0.1:8787) to set up the vault.
+
+### Debian and Ubuntu
+
+From the download directory, install the verified `.deb` with APT. For example, for x86-64, replace `TAG` with the release tag.
+
+```bash
+sudo apt install ./focusgate-TAG-linux-amd64.deb
+cp /usr/share/focusgate/focusgate.example.yaml focusgate.yaml
+focusgate serve
+```
+
+Run FocusGate as your normal user. To upgrade, download the newer `.deb` and install it with APT.
+
+### Homebrew
+
+```bash
+brew tap harshitthek/focusgate https://github.com/harshitthek/focusgate
+brew install --HEAD harshitthek/focusgate/focusgate
+cp "$(brew --prefix harshitthek/focusgate/focusgate)/share/focusgate/focusgate.example.yaml" focusgate.yaml
+focusgate serve
+```
+
+Homebrew builds the daemon from `main`. Run `brew upgrade --fetch-HEAD harshitthek/focusgate/focusgate` to upgrade it.
+
+### Build from source on Windows
 
 1. Copy the example config:
    ```powershell
