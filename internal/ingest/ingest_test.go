@@ -559,3 +559,16 @@ func TestOversizedIMAPLiteralReleasesDecoderOnAbort(t *testing.T) {
 		t.Fatal("IMAP decoder retained pending literal after abort")
 	}
 }
+
+func TestSlackInstallationContext(t *testing.T) {
+	for _, tc := range []struct {
+		origin, installed string
+		accepted          bool
+	}{{"T111", "T222", true}, {"T222", "T111", false}} {
+		body := fmt.Sprintf(`{"type":"event_callback","team_id":"%s","authorizations":[{"team_id":"%s"}],"event_id":"Ev123","event":{"type":"app_mention","user":"U123","channel":"C123","text":"hello"}}`, tc.origin, tc.installed)
+		item, _, err := ParseSlackEvent([]byte(body), "T222", "", time.Now(), 900)
+		if err != nil || (item.ExternalID != "") != tc.accepted {
+			t.Errorf("context %+v: %q %v", tc, item.ExternalID, err)
+		}
+	}
+}
