@@ -122,8 +122,11 @@ jobs:
           GOOS=android GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/focusgate ./cmd/focusgate
           bash scripts/package-archive.sh "$TAG" android arm64 dist/focusgate artifacts
 
-          # Build and sign the native app with the persistent release key.
-          FOCUSGATE_APP_VERSION="${TAG#v}" FOCUSGATE_ANDROID_KEYSTORE="$keystore" bash scripts/build-android.sh release
+          # The previous website APK used Android versionCode 1.
+          FOCUSGATE_APP_BUILD="$((GITHUB_RUN_NUMBER + 1))" \
+            FOCUSGATE_APP_VERSION="${TAG#v}" \
+            FOCUSGATE_ANDROID_KEYSTORE="$keystore" \
+            bash scripts/build-android.sh release
 
           # Generate SHA256 Checksums
           cd artifacts
